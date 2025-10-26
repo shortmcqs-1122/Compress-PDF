@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF Compressor</title>
+    
+    <!-- External Libraries: pdf-lib and pdf.js -->
+    <!-- pdf-lib is for creating the new PDF -->
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+    <!-- pdf.js is for reading and rendering the original PDF -->
+    <script src="https://unpkg.com/pdfjs-dist@3.4.120/build/pdf.min.js"></script>
+    
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f0f2f5;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            color: #333;
+        }
+
+        .compressor-container {
+            background-color: #ffffff;
+            padding: 40px;
+            border-radius: 12px;
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.1);
+            width: 100%;
+            max-width: 550px;
+            text-align: center;
+            box-sizing: border-box;
+        }
+
+        h1 {
+            color: #1a237e;
+            margin-bottom: 10px;
+        }
+
+        p {
+            color: #555;
+            margin-bottom: 30px;
+        }
+
+        .upload-area {
+            border: 3px dashed #c5cae9;
+            border-radius: 10px;
+            padding: 40px 20px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            position: relative;
+        }
+
+        .upload-area:hover {
+            border-color: #3f51b5;
+            background-color: #f8f9fa;
+        }
+
+        .upload-area input[type="file"] {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            opacity: 0;
+            cursor: pointer;
+        }
+
+        .upload-icon {
+            font-size: 50px;
+            color: #3f51b5;
+        }
+
+        .upload-text {
+            margin-top: 15px;
+            font-weight: 500;
+        }
+
+        .file-info {
+            font-size: 0.9em;
+            color: #777;
+            margin-top: 10px;
+            word-break: break-all;
+        }
+
+        .settings {
+            margin-top: 25px;
+            text-align: left;
+        }
+        
+        .settings label {
+            font-weight: bold;
+            display: block;
+            margin-bottom: 8px;
+        }
+
+        .settings select {
+            width: 100%;
+            padding: 10px;
+            border-radius: 6px;
+            border: 1px solid #ddd;
+            font-size: 1em;
+            background-color: #fff;
+        }
+
+        button {
+            background-color: #3f51b5;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 8px;
+            font-size: 1.1em;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 30px;
+            width: 100%;
+            transition: background-color 0.3s ease;
+        }
+
+        button:disabled {
+            background-color: #9fa8da;
+            cursor: not-allowed;
+        }
+
+        button:not(:disabled):hover {
+            background-color: #303f9f;
+        }
+
+        .status-area {
+            margin-top: 25px;
+            font-weight: 500;
+        }
+
+        .status-area .success {
+            color: #2e7d32;
+        }
+
+        .status-area .error {
+            color: #c62828;
+        }
+        
+        .download-link {
+            display: inline-block;
+            background-color: #43a047;
+            color: white;
+            padding: 12px 25px;
+            text-decoration: none;
+            border-radius: 8px;
+            margin-top: 15px;
+            font-weight: bold;
+            transition: background-color 0.3s ease;
+        }
+
+        .download-link:hover {
+            background-color: #388e3c;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="compressor-container">
+        <h1>PDF Compressor</h1>
+        <p>Reduce the file size of your PDFs online, easily and for free. Your files stay private and are never uploaded.</p>
+
+        <div class="upload-area" id="upload-area">
+            <input type="file" id="pdf-upload" accept=".pdf" />
+            <div class="upload-icon">📄</div>
+            <div class="upload-text">
+                Click to upload or drag & drop a PDF
+                <div class="file-info" id="file-info">No file selected</div>
+            </div>
+        </div>
+
+        <div class="settings">
+            <label for="quality-select">Compression Level</label>
+            <select id="quality-select">
+                <option value="0.5">High Compression (Lower Quality)</option>
+                <option value="0.75" selected>Medium Compression (Good Quality)</option>
+                <option value="0.9">Low Compression (Best Quality)</option>
+            </select>
+        </div>
+
+        <button id="compress-btn" disabled>Compress PDF</button>
+
+        <div class="status-area" id="status-area"></div>
+    </div>
+
+    <script>
+        // Getting DOM elements
+        const pdfUpload = document.getElementById('pdf-upload');
+        const uploadArea = document.getElementById('upload-area');
+        const fileInfo = document.getElementById('file-info');
+        const qualitySelect = document.getElementById('quality-select');
+        const compressBtn = document.getElementById('compress-btn');
+        const statusArea = document.getElementById('status-area');
+
+        let selectedFile = null;
+
+        // Set the worker source for pdf.js
+        pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@3.4.120/build/pdf.worker.min.js`;
+
+        // Handle file selection
+        pdfUpload.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file && file.type === 'application/pdf') {
+                selectedFile = file;
+                fileInfo.textContent = `Selected: ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
+                compressBtn.disabled = false;
+                statusArea.innerHTML = '';
+            } else {
+                selectedFile = null;
+                fileInfo.textContent = 'Please select a valid PDF file.';
+                compressBtn.disabled = true;
+            }
+        });
+        
+        // Handle drag and drop
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.style.borderColor = '#3f51b5';
+        });
+        
+        uploadArea.addEventListener('dragleave', (e) => {
+            e.preventDefault();
+            uploadArea.style.borderColor = '#c5cae9';
+        });
+        
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.style.borderColor = '#c5cae9';
+            const file = e.dataTransfer.files[0];
+            // Manually trigger the 'change' event for the file input
+            pdfUpload.files = e.dataTransfer.files;
+            const event = new Event('change');
+            pdfUpload.dispatchEvent(event);
+        });
+
+
+        // Handle compression button click
+        compressBtn.addEventListener('click', async () => {
+            if (!selectedFile) {
+                statusArea.textContent = 'No file selected!';
+                return;
+            }
+
+            // Disable UI elements during processing
+            compressBtn.disabled = true;
+            compressBtn.textContent = 'Compressing...';
+            statusArea.innerHTML = 'Initializing compression...';
+
+            try {
+                const quality = parseFloat(qualitySelect.value);
+                const fileReader = new FileReader();
+
+                fileReader.readAsArrayBuffer(selectedFile);
+                fileReader.onload = async (e) => {
+                    const pdfData = new Uint8Array(e.target.result);
+                    
+                    // Load the original PDF with PDF.js
+                    const pdfDoc = await pdfjsLib.getDocument({ data: pdfData }).promise;
+                    
+                    // Create a new PDF with pdf-lib
+                    const newPdfDoc = await PDFLib.PDFDocument.create();
+                    
+                    const numPages = pdfDoc.numPages;
+                    statusArea.innerHTML = `Loaded PDF with ${numPages} pages. Processing page 1...`;
+
+                    // Process each page
+                    for (let i = 1; i <= numPages; i++) {
+                        statusArea.innerHTML = `Processing page ${i} of ${numPages}...`;
+                        
+                        const page = await pdfDoc.getPage(i);
+                        const viewport = page.getViewport({ scale: 2.0 }); // Use a higher scale for better quality before compression
+
+                        // Create a canvas to render the page
+                        const canvas = document.createElement('canvas');
+                        const context = canvas.getContext('2d');
+                        canvas.width = viewport.width;
+                        canvas.height = viewport.height;
+                        
+                        // Render the page onto the canvas
+                        await page.render({ canvasContext: context, viewport: viewport }).promise;
+
+                        // Get the image data from the canvas as a JPEG
+                        const imageDataUrl = canvas.toDataURL('image/jpeg', quality);
+                        const imageBytes = await fetch(imageDataUrl).then(res => res.arrayBuffer());
+
+                        // Embed the compressed image into the new PDF
+                        const jpgImage = await newPdfDoc.embedJpg(imageBytes);
+                        
+                        // Add a new page with the image's dimensions
+                        const newPage = newPdfDoc.addPage([jpgImage.width, jpgImage.height]);
+                        newPage.drawImage(jpgImage, {
+                            x: 0,
+                            y: 0,
+                            width: newPage.getWidth(),
+                            height: newPage.getHeight(),
+                        });
+                    }
+
+                    // Save the new PDF document
+                    const newPdfBytes = await newPdfDoc.save();
+                    
+                    const originalSize = selectedFile.size;
+                    const newSize = newPdfBytes.length;
+                    const reduction = Math.round(((originalSize - newSize) / originalSize) * 100);
+
+                    // Create a blob and a download link
+                    const blob = new Blob([newPdfBytes], { type: 'application/pdf' });
+                    const downloadUrl = URL.createObjectURL(blob);
+                    
+                    const originalFileName = selectedFile.name.replace(/\.pdf$/i, '');
+                    const newFileName = `${originalFileName}_compressed.pdf`;
+
+                    statusArea.innerHTML = `
+                        <div class="success">Compression Complete!</div>
+                        <p>Original Size: ${(originalSize / 1024 / 1024).toFixed(2)} MB</p>
+                        <p>New Size: ${(newSize / 1024 / 1024).toFixed(2)} MB</p>
+                        <p><strong>Reduced by ${reduction}%</strong></p>
+                        <a href="${downloadUrl}" download="${newFileName}" class="download-link">Download Compressed PDF</a>
+                    `;
+
+                    // Re-enable the button
+                    compressBtn.textContent = 'Compress Another PDF';
+                    compressBtn.disabled = false;
+                };
+
+            } catch (error) {
+                console.error(error);
+                statusArea.innerHTML = `<div class="error">An error occurred: ${error.message}</div>`;
+                compressBtn.textContent = 'Compress PDF';
+                compressBtn.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>
